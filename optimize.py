@@ -4,6 +4,7 @@ root=os.path.expanduser('~/workspace/towncrier-website')
 src=open(os.path.join(root,'index.src.html')).read() if os.path.exists(os.path.join(root,'index.src.html')) else open(os.path.join(root,'index.html')).read()
 os.makedirs(os.path.join(root,'assets'),exist_ok=True)
 count=0
+dims={}
 def repl(m):
     global count
     typ,b64=m.group(1),m.group(2)
@@ -26,6 +27,7 @@ def repl(m):
         im=im.convert('RGB'); ext='webp'; fn=f'assets/{h}.webp'
         im.save(os.path.join(root,fn),quality=76,method=6)
     count+=1
+    dims[fn]=(im.size[0],im.size[1])
     return fn
 out=re.sub(r'data:image/([a-zA-Z]+);base64,([A-Za-z0-9+/=]+)',repl,src)
 # charset first + meta description + preconnect fonts
@@ -46,6 +48,19 @@ for i,m in enumerate(reversed(imgs)):
     else:
         new=tag.replace('<img','<img loading="lazy" decoding="async"',1)
     out=out[:m.start()]+new+out[m.end():]
+for m in reversed(list(re.finditer(r'<img\b[^>]*>',out))):
+    tag=m.group(0)
+    srcm=re.search(r'src="(assets/[^"]+)"',tag)
+    if srcm and srcm.group(1) in dims and 'width=' not in tag:
+        w,h=dims[srcm.group(1)]
+        new=tag.replace('<img',f'<img width="{w}" height="{h}"',1)
+        out=out[:m.start()]+new+out[m.end():]
+# fetchpriority on first carousel webp (LCP): first img with assets/*.webp after header
+m=re.search(r'<img\b[^>]*src="assets/[a-z0-9]+\.webp"[^>]*>',out)
+if m and 'fetchpriority' not in m.group(0):
+    out=out[:m.start()]+m.group(0).replace('<img','<img fetchpriority="high"',1)+out[m.end():]
+# async google fonts
+out=re.sub(r'<link([^>]*fonts\.googleapis\.com[^>]*)>', r'<link\1 media="print" onload="this.media=\'all\'">', out)
 # lazy iframes
 out=re.sub(r'<iframe(?![^>]*loading=)', '<iframe loading="lazy"', out)
 open(os.path.join(root,'index.html'),'w').write(out)
