@@ -114,5 +114,11 @@ llms="""# Town Crier Marketing Stratford
 """
 open(os.path.join(root,'llms.txt'),'w').write(llms)
 
+
+# reserve space to cut CLS
+css='<style>img{height:auto}.content-img img,.wall-item img{aspect-ratio:auto}figure.content-img{min-height:1px}</style>'
+if 'reserve space' not in out:
+    out=out.replace('</head>',css+'</head>',1)
+
 open(os.path.join(root,'index.html'),'w').write(out)
 print('images extracted',count,'html KB',len(out)//1024)
