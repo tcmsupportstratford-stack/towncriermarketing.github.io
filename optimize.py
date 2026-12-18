@@ -1,0 +1,52 @@
+import re, base64, hashlib, io, os
+from PIL import Image
+root=os.path.expanduser('~/workspace/towncrier-website')
+src=open(os.path.join(root,'index.src.html')).read() if os.path.exists(os.path.join(root,'index.src.html')) else open(os.path.join(root,'index.html')).read()
+os.makedirs(os.path.join(root,'assets'),exist_ok=True)
+count=0
+def repl(m):
+    global count
+    typ,b64=m.group(1),m.group(2)
+    try: raw=base64.b64decode(b64)
+    except: return m.group(0)
+    h=hashlib.md5(raw).hexdigest()[:12]
+    try:
+        im=Image.open(io.BytesIO(raw)); im.load()
+    except: return m.group(0)
+    w,hh=im.size
+    # cap dimensions: photos 1200 wide, small logos keep
+    maxw=1200
+    if w>maxw:
+        im=im.resize((maxw,int(hh*maxw/w)),Image.LANCZOS)
+    has_alpha=im.mode in ('RGBA','LA') or (im.mode=='P' and 'transparency' in im.info)
+    if has_alpha:
+        im=im.convert('RGBA'); ext='png'; fn=f'assets/{h}.png'
+        im.save(os.path.join(root,fn),optimize=True)
+    else:
+        im=im.convert('RGB'); ext='webp'; fn=f'assets/{h}.webp'
+        im.save(os.path.join(root,fn),quality=76,method=6)
+    count+=1
+    return fn
+out=re.sub(r'data:image/([a-zA-Z]+);base64,([A-Za-z0-9+/=]+)',repl,src)
+# charset first + meta description + preconnect fonts
+out=re.sub(r'<meta charset[^>]*>','',out,count=1)
+desc='<meta name="description" content="Town Crier Marketing Stratford — digital marketing, SEO, social media, websites and targeted campaigns for Stratford and Perth County businesses.">'
+if 'name="description"' not in out:
+    out=out.replace('</title>','</title>\n'+desc,1)
+out=re.sub(r'(<head[^>]*>)',r'\1<meta charset="utf-8">',out,count=1)
+# lazy load images except first few (header/carousel): add loading=lazy decoding async to img tags without loading
+imgs=list(re.finditer(r'<img\b[^>]*>',out))
+# process reverse, skip first 8
+for i,m in enumerate(reversed(imgs)):
+    idx=len(imgs)-1-i
+    tag=m.group(0)
+    if 'loading=' in tag: continue
+    if idx<8:
+        new=tag.replace('<img','<img fetchpriority="high"',1) if idx==0 else tag
+    else:
+        new=tag.replace('<img','<img loading="lazy" decoding="async"',1)
+    out=out[:m.start()]+new+out[m.end():]
+# lazy iframes
+out=re.sub(r'<iframe(?![^>]*loading=)', '<iframe loading="lazy"', out)
+open(os.path.join(root,'index.html'),'w').write(out)
+print('images extracted',count,'html KB',len(out)//1024)
